@@ -1,0 +1,6 @@
+# Jamais de données bancaires dans le dépôt
+*.csv
+*.json
+*.xlsx
+*.pdf
+.DS_Store
