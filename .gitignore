@@ -4,3 +4,8 @@
 *.xlsx
 *.pdf
 .DS_Store
+
+# Clés secrètes
+*.pem
+*.key
+connexion.json

@@ -130,7 +130,7 @@ inv(){const ms=months(),H=holdings(today()),M=manualAt(today()),n=at(today()),li
 tx(){const q=norm(fQ),T=S.tx.filter(t=>(!fAcc||t.acc===fAcc)&&(!fCat||t.c===fCat)&&(!q||norm(t.who+' '+t.txt).includes(q)));
  return `<div class="row"><label>Rechercher<input data-f="fQ" id="q" value="${esc(fQ)}"></label><label>Compte<select data-f="fAcc"><option value="">Tous</option>${Object.entries(S.accounts).map(([i,a])=>`<option value="${esc(i)}" ${i===fAcc?'selected':''}>${esc(a.name)}</option>`).join('')}</select></label><label>Catégorie<select data-f="fCat"><option value="">Toutes</option>${CATS.map(c=>`<option ${c===fCat?'selected':''}>${esc(c)}</option>`).join('')}</select></label></div>
  <div class="card"><p class="note" style="margin-top:0">${T.length} transactions, total ${eur(sum(T.map(t=>t.a)))}${T.length>300?' · les 300 plus récentes sont affichées':''}. Changer une catégorie l’applique à toutes les opérations du même nom.</p><div class="scroll"><table><tr><th>Date</th><th>Opération</th><th>Compte</th><th>Catégorie</th><th class="n">Montant</th></tr>${T.slice(0,300).map(t=>`<tr><td>${dName(t.d)}</td><td>${esc(t.who)}<span class="txt" title="${esc(t.txt)}">${esc(t.txt)}</span></td><td>${esc(S.accounts[t.acc].name)}</td><td><select data-cat="${esc(t.id)}" aria-label="Catégorie">${CATS.map(c=>`<option ${c===t.c?'selected':''}>${esc(c)}</option>`).join('')}</select></td><td class="n">${signed(t.a)}</td></tr>`).join('')}</table></div></div>`},
-data(){return `<div class="card"><h2>Importer un CSV</h2><p>Choisis l’export d’ING, de BNP ou de Trade Republic. Tu vérifies les colonnes avant de valider, et les opérations déjà importées sont ignorées.</p><input type="file" id="csv" accept=".csv,.txt,text/csv" aria-label="Fichier CSV"></div>
+data(){return bankCard()+`<div class="card"><h2>Importer un CSV</h2><p>Choisis l’export d’ING, de BNP ou de Trade Republic. Tu vérifies les colonnes avant de valider, et les opérations déjà importées sont ignorées.</p><input type="file" id="csv" accept=".csv,.txt,text/csv" aria-label="Fichier CSV"></div>
  <div class="card"><h2>Comptes</h2><p class="note">Indique une fois le solde affiché par ta banque. L’app calcule le reste avec tes opérations.</p><div class="scroll"><table><tr><th>Compte</th><th class="n">Solde calculé</th><th>Repère</th><th></th></tr>${Object.entries(S.accounts).map(([i,a])=>`<tr><td>${esc(a.name)}</td><td class="n">${eur(bal(i,today()))}</td><td>${a.anchor?eur(a.anchor.a)+' le '+dName(a.anchor.d):'<strong>À renseigner</strong>'}</td><td class="n"><button data-a="anchor" data-id="${esc(i)}">Régler</button></td></tr>`).join('')||'<tr><td>Aucun compte : importe un premier CSV.</td></tr>'}</table></div></div>
  <div class="card"><h2>Sauvegarde</h2><p>Tes données restent dans ce navigateur, sur cet appareil. Si tu vides ses données, elles disparaissent : télécharge une sauvegarde après chaque import. Elle n’est pas chiffrée. Pour passer du PC à l’iPhone, restaure la sauvegarde de l’un sur l’autre : elle remplace tout.</p><div class="row"><button data-a="backup">Télécharger une sauvegarde</button><label>Restaurer une sauvegarde<input type="file" id="restore" accept=".json,application/json"></label></div><button data-a="wipe">${S.demo?'Vider l’exemple et commencer':'Tout effacer'}</button></div>`}};
 const TABS={vue:'Vue d’ensemble',dep:'Dépenses',inv:'Investissements',tx:'Transactions',data:'Import et réglages'};
@@ -138,6 +138,20 @@ function render(){classify();$('#nav').innerHTML=Object.entries(TABS).map(([k,v]
  const miss=Object.values(S.accounts).filter(a=>!a.anchor).map(a=>a.name);
  $('#ban').innerHTML=(S.demo?'<div class="ban"><strong>Données fictives.</strong> Elles disparaîtront à ton premier import.</div>':'')+(saveErr?'<div class="ban"><strong>Enregistrement impossible dans ce navigateur.</strong> Télécharge une sauvegarde avant de fermer.</div>':'')+(!S.demo&&miss.length?`<div class="ban"><strong>Solde à renseigner :</strong> ${esc(miss.join(', '))}. En attendant, le patrimoine affiché peut être faux.</div>`:'');
  $('#app').innerHTML=V[tab]()}
+
+/* ---------- Connexion bancaire (seulement via banque.mjs, sur le PC) ---------- */
+const LOCAL=location.origin==='http://localhost:8787';let B=null,bMsg='',busy='';
+async function call(a,b={}){let r;try{r=await fetch('/api/'+a,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})}catch{throw Error('Le programme ne répond plus. Relance-le sur ton PC.')}const j=await r.json().catch(()=>({error:'Réponse illisible du programme.'}));if(j.error&&!r.ok)throw Error(j.error);return j}
+async function run(label,f){if(busy)return;busy=label;bMsg='';render();try{await f()}catch(e){bMsg=e.message}busy='';render()}
+const refresh=()=>run('Vérification…',async()=>{B=await call('status');bMsg=B.error});
+const syncBanks=()=>run('Mise à jour des comptes… (jusqu’à une minute)',async()=>{const known={};if(!S.demo)for(const t of S.tx)if(!known[t.acc]||t.d>known[t.acc])known[t.acc]=t.d;
+ const r=await call('sync',{known});let n=0;if(r.accounts.length)start();
+ for(const a of r.accounts){const x=S.accounts[a.id]??={name:a.name,anchor:null};if(a.iban)x.iban=a.iban;if(a.anchor)x.anchor={a:a.anchor.a,d:a.anchor.d||today()};n+=merge(a.tx)}
+ save();B=await call('status');bMsg=[`${r.accounts.length} compte(s) à jour, ${n} nouvelle(s) opération(s).`,...r.errors].join('\n')});
+function bankCard(){if(!LOCAL)return'';const dis=busy?'disabled':'';let h='';
+ if(B&&!B.ready)h=`<p>Ajoute la clé téléchargée sur Enable Banking (fichier .pem, sans changer son nom). Elle reste sur ce PC.</p><input type="file" id="pem" accept=".pem" aria-label="Clé Enable Banking" ${dis}>`;
+ else if(B)h=(B.connected.length?`<table>${B.connected.map(c=>`<tr><td>${esc(c.name)}<span class="txt">${c.n} compte(s) · autorisé jusqu’au ${c.until?dName(c.until.slice(0,10)):'?'}</span></td><td class="n"><button data-a="bankoff" data-id="${esc(c.name)}" ${dis}>Déconnecter</button></td></tr>`).join('')}</table>`:'')+`<div class="row" style="margin:14px 0 0">${B.connected.length?`<button class="pri" data-a="banksync" ${dis}>Mettre à jour mes comptes</button>`:''}${B.banks.map(n=>`<button data-a="bankon" data-id="${esc(n)}" ${dis}>${B.connected.some(c=>c.name===n)?'Reconnecter':'Connecter'} ${esc(n)}</button>`).join('')}</div>`;
+ return `<div class="card"><h2>ING et BNP en automatique</h2>${h}<p role="status" style="white-space:pre-line">${esc(busy||bMsg)}</p></div>`}
 
 /* ---------- Import CSV ---------- */
 function parseCSV(s,sep){const R=[];let r=[],c='',q=false;for(let i=0;i<s.length;i++){const x=s[i];if(q){if(x==='"'){if(s[i+1]==='"'){c+='"';i++}else q=false}else c+=x}else if(x==='"'&&!c.trim()){q=true;c=''}else if(x===sep){r.push(c);c=''}else if(x==='\n'){r.push(c);R.push(r);r=[];c=''}else if(x!=='\r')c+=x}if(c||r.length){r.push(c);R.push(r)}return R.map(r=>r.map(c=>c.trim())).filter(r=>r.some(c=>c))}
@@ -171,19 +185,30 @@ function convert(){const out=[],{rows,h,map:m,bank}=I,ix=n=>h.findIndex(x=>norm(
   if(!d||!Number.isFinite(a)){bad++;continue}
   t.a=Math.round(a*100)/100;base||=[t.acc,d,t.a,norm(t.who),norm(t.txt)].join('|');seen[base]=(seen[base]||0)+1;t.id=base+'#'+seen[base];if(!accs[t.acc])accs[t.acc]={name:BN[bank]};out.push(t)}
  return{out,bad,skip,accs}}
-function drawImport(){const c=convert(),have=new Set(S.demo?[]:S.tx.map(t=>t.id)),nw=c.out.filter(t=>!have.has(t.id)),tr=I.bank==='tr';I.res=c;
+function drawImport(){const c=convert(),nw=match(c.out).add,tr=I.bank==='tr';I.res=c;
  const sel=(f,l)=>`<label>${l}<select data-map="${f}"><option value="-1">Aucune</option>${I.h.map((x,i)=>`<option value="${i}" ${I.map[f]===i?'selected':''}>${esc(x||'Colonne '+(i+1))}</option>`).join('')}</select></label>`;
  const inn=sum(c.out.filter(t=>t.a>0).map(t=>t.a)),ou=sum(c.out.filter(t=>t.a<0).map(t=>t.a));
  $('#dlg').innerHTML=`<h2>Vérifier l’import</h2><div class="row"><label>Banque<select data-map="bank">${Object.entries(BN).map(([k,v])=>`<option value="${k}" ${k===I.bank?'selected':''}>${v}</option>`).join('')}</select></label>${sel('date','Date')}${sel('amount','Montant')}${tr?'':sel('who','Nom')+sel('acct','N° de ton compte')}</div>
  <p><strong>${nw.length} nouvelles opérations</strong>, ${c.out.length-nw.length} déjà présentes${c.skip?`, ${c.skip} ignorées (refusées ou sans effet)`:''}. Entrées : ${eur(inn)}. Sorties : ${eur(ou)}.</p>
  ${c.bad?`<p class="ban"><strong>${c.bad} lignes illisibles ou pas en euros.</strong> Elles ne seront pas importées. Vérifie les colonnes Date et Montant.</p>`:''}${c.out.length>3&&!ou?'<p class="ban">Aucune sortie détectée : la colonne Montant n’indique peut-être pas le signe. N’importe pas ce fichier tel quel.</p>':''}
  <div class="scroll"><table><tr><th>Date</th><th>Nom</th><th class="n">Montant</th></tr>${c.out.slice(0,6).map(t=>`<tr><td>${dName(t.d)}</td><td>${esc(t.who)}<span class="txt">${esc(t.txt)}</span></td><td class="n">${signed(t.a)}</td></tr>`).join('')}</table></div><div class="row" style="margin:16px 0 0"><button class="pri" data-a="doimport" ${nw.length?'':'disabled'}>Importer</button><button data-a="close">Annuler</button></div>`}
-function doImport(){if(S.demo){S=blank();S.manual=[{id:'bricks',name:'Bricks',snaps:[]}]}const have=new Set(S.tx.map(t=>t.id));for(const[i,a]of Object.entries(I.res.accs))S.accounts[i]??={...a,anchor:null};for(const t of I.res.out)if(!have.has(t.id))S.tx.push(t);save();$('#dlg').close();tab='data';render()}
+// Une même opération peut venir du CSV et de la banque : on la relie au lieu de la doubler.
+function match(list){const old=S.demo?[]:S.tx,have=new Set(old.flatMap(t=>[t.id,...(t.alt?[t.alt]:[])])),used=new Set(),add=[],link=[],by={};
+ for(const t of old)(by[t.acc+'|'+t.a]??=[]).push(t);
+ for(const t of list){if(have.has(t.id))continue;
+  const o=(by[t.acc+'|'+t.a]||[]).filter(x=>(x.src||'csv')!==(t.src||'csv')&&!x.alt&&!used.has(x)).map(x=>[Math.abs(new Date(x.d)-new Date(t.d))/864e5,x]).filter(x=>x[0]<=3).sort((a,b)=>a[0]-b[0])[0];
+  if(o){used.add(o[1]);link.push([o[1],t.id])}else add.push(t)}
+ return{add,link}}
+function start(){if(S.demo){S=blank();S.manual=[{id:'bricks',name:'Bricks',snaps:[]}]}}
+function merge(list){start();const m=match(list);for(const[o,id]of m.link)o.alt=id;S.tx.push(...m.add);return m.add.length}
+function doImport(){start();for(const[i,a]of Object.entries(I.res.accs))S.accounts[i]??={...a,anchor:null};merge(I.res.out);save();$('#dlg').close();tab='data';render()}
 function form(title,fields,ok){$('#dlg').innerHTML=`<form method="dialog"><h2>${esc(title)}</h2><div class="row">${fields.map(([n,l,t,v])=>`<label>${esc(l)}<input name="${n}" type="${t}" value="${esc(v)}" ${t==='text'?'inputmode="'+(n==='name'?'text':'decimal')+'"':'max="'+today()+'"'} required></label>`).join('')}</div><p id="ferr" role="alert"></p><button class="pri">Enregistrer</button> <button type="button" data-a="close">Annuler</button></form>`;
  $('#dlg form').onsubmit=e=>{e.preventDefault();const o={};for(const[n,l,t]of fields){const v=e.target.elements[n].value;o[n]=t==='date'||n==='name'?v.trim():pNum(v);if(o[n]===''||(typeof o[n]==='number'&&!Number.isFinite(o[n]))){$('#ferr').textContent='Valeur invalide : '+l;return}}ok(o);save();$('#dlg').close();render()};$('#dlg').showModal()}
 const fr=n=>String(Math.round(n*1e4)/1e4).replace('.',',');
 const put=(a,x)=>{const i=a.findIndex(y=>y.d===x.d);if(i>=0)a[i]=x;else a.push(x)};
-const ACT={close(){$('#dlg').close()},doimport:doImport,
+const ACT={close(){$('#dlg').close()},banksync:syncBanks,
+ bankon(id){run('Ouverture de la banque…',async()=>{location.href=(await call('connect',{name:id})).url})},
+ bankoff(id){if(confirm('Déconnecter '+id+' ? Les opérations déjà importées restent dans l’app.'))run('Déconnexion…',async()=>{await call('disconnect',{name:id});B=await call('status')})},doimport:doImport,
  anchor(id){form('Solde de '+S.accounts[id].name,[['a','Solde affiché par la banque (€)','text',fr(bal(id,today()))],['d','À la fin du','date',today()]],o=>{S.accounts[id].anchor={a:o.a,d:o.d}})},
  price(id){const h=holdings(today()).find(x=>x.sym===id);form('Cours de '+h.name,[['p','Prix d’une part (€)','text',fr(h.px)],['d','Date','date',today()]],o=>put(S.prices[id]??=[],{d:o.d,p:o.p}))},
  snap(id){const m=S.manual.find(x=>x.id===id),n=manualAt(today()).find(x=>x.id===id);form(m.name,[['inv','Total versé depuis le début (€)','text',fr(n.cost)],['val','Valeur actuelle (€)','text',fr(n.val)],['d','Date','date',today()]],o=>put(m.snaps,{d:o.d,inv:o.inv,val:o.val}))},
@@ -193,6 +218,7 @@ const ACT={close(){$('#dlg').close()},doimport:doImport,
 document.addEventListener('click',e=>{const t=e.target.closest('[data-tab]'),b=e.target.closest('[data-a]');if(t){tab=t.dataset.tab;render();scrollTo(0,0)}else if(b)ACT[b.dataset.a](b.dataset.id)});
 document.addEventListener('change',async e=>{const t=e.target,d=t.dataset;
  if(t.id==='csv'&&t.files[0]){await openCSV(t.files[0]);t.value=''}
+ else if(t.id==='pem'&&t.files[0]){const f=t.files[0];run('Enregistrement de la clé…',async()=>{await call('key',{name:f.name,pem:await f.text()});B=await call('status');bMsg=B.error||'Clé enregistrée. Tu peux connecter tes banques.'})}
  else if(t.id==='restore'&&t.files[0]){try{const o=JSON.parse(await t.files[0].text());if(o.v!==1||!Array.isArray(o.tx)||!Array.isArray(o.manual)||!o.accounts||!o.rules||!o.prices||o.tx.some(x=>!o.accounts[x.acc]))throw 0;if(S.demo||confirm('Remplacer les données actuelles par cette sauvegarde ?')){S=o;save();render()}}catch{alert('Ce fichier n’est pas une sauvegarde valide.')}t.value=''}
  else if(d.map){if(d.map==='bank')I.bank=t.value;else I.map[d.map]=+t.value;drawImport()}
  else if(d.cat){const x=S.tx.find(y=>y.id===d.cat);if(x.t)x.cat=t.value;else{S.rules[ruleKey(x)]=t.value}save();render()}
@@ -215,5 +241,6 @@ function demo(){const s=blank();s.demo=true;let z=7;const rnd=()=>(z=z*16807%214
  return s}
 try{S=JSON.parse(localStorage.getItem(KEY))}catch{}
 if(!S||S.v!==1)S=demo();render();
-if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register('sw.js').catch(()=>{});
+if(LOCAL){if(location.hash==='#sync'){history.replaceState(null,'','/');tab='data';syncBanks()}else refresh()}
+else if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script></body></html>
