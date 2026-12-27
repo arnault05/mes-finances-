@@ -55,9 +55,10 @@ const KW=[['Investissement',/\bbri(cks|x)\b/],['Courses',/colruyt|delhaize|carre
 ['Abonnements',/netflix|spotify|youtube|disney|apple\.com|icloud|notion|elevenlabs|n8n|openai|anthropic|claude|proximus|orange|mobile vikings|telenet|\bvoo\b|google/],
 ['Sport & santé',/basic[- ]?fit|pharma|mutual|medecin|dentist|decathlon|myprotein/],['Shopping',/amazon|zalando|\bbol\.|coolblue|mediamarkt|media markt|\bfnac\b|\bnike\b|adidas|zara|h&m|ikea|vinted|paypal|ici paris/],
 ['Études',/ephec|librairie|\bclub\b/],['Retraits',/retrait|withdrawal|\batm\b/],['Frais bancaires',/frais|cotisation|card_ordering_fee|redevance/],['Logement',/loyer|engie|luminus|swde/]];
+const NUAGE=document.documentElement.dataset.serveur==='1';let rev=0,ack=0,redo=false,dirty=false,sending=null,cMsg='',last=null;
 let S,tab='vue',fMonth='',fAcc='',fCat='',fQ='',saveErr=false;
 const blank=()=>({v:1,demo:false,accounts:{},tx:[],rules:{},prices:{},manual:[]});
-function save(){if(S.demo)return;try{localStorage.setItem(KEY,JSON.stringify(S));saveErr=false}catch(e){saveErr=true}}
+function save(){if(S.demo)return;if(NUAGE){dirty=true;push();return}try{localStorage.setItem(KEY,JSON.stringify(S));saveErr=false}catch(e){saveErr=true}}
 
 /* ---------- Catégories ---------- */
 const TRF=/virement|transfer|overschrijving|sepa|instantan|trade ?republic|inbound|versement|epargne/;
@@ -132,26 +133,35 @@ tx(){const q=norm(fQ),T=S.tx.filter(t=>(!fAcc||t.acc===fAcc)&&(!fCat||t.c===fCat
  <div class="card"><p class="note" style="margin-top:0">${T.length} transactions, total ${eur(sum(T.map(t=>t.a)))}${T.length>300?' · les 300 plus récentes sont affichées':''}. Changer une catégorie l’applique à toutes les opérations du même nom.</p><div class="scroll"><table><tr><th>Date</th><th>Opération</th><th>Compte</th><th>Catégorie</th><th class="n">Montant</th></tr>${T.slice(0,300).map(t=>`<tr><td>${dName(t.d)}</td><td>${esc(t.who)}<span class="txt" title="${esc(t.txt)}">${esc(t.txt)}</span></td><td>${esc(S.accounts[t.acc].name)}</td><td><select data-cat="${esc(t.id)}" aria-label="Catégorie">${CATS.map(c=>`<option ${c===t.c?'selected':''}>${esc(c)}</option>`).join('')}</select></td><td class="n">${signed(t.a)}</td></tr>`).join('')}</table></div></div>`},
 data(){return bankCard()+`<div class="card"><h2>Importer un CSV</h2><p>Choisis l’export d’ING, de BNP ou de Trade Republic. Tu vérifies les colonnes avant de valider, et les opérations déjà importées sont ignorées.</p><input type="file" id="csv" accept=".csv,.txt,text/csv" aria-label="Fichier CSV"></div>
  <div class="card"><h2>Comptes</h2><p class="note">Indique une fois le solde affiché par ta banque. L’app calcule le reste avec tes opérations.</p><div class="scroll"><table><tr><th>Compte</th><th class="n">Solde calculé</th><th>Repère</th><th></th></tr>${Object.entries(S.accounts).map(([i,a])=>`<tr><td>${esc(a.name)}</td><td class="n">${eur(bal(i,today()))}</td><td>${a.anchor?eur(a.anchor.a)+' le '+dName(a.anchor.d):'<strong>À renseigner</strong>'}</td><td class="n"><button data-a="anchor" data-id="${esc(i)}">Régler</button></td></tr>`).join('')||'<tr><td>Aucun compte : importe un premier CSV.</td></tr>'}</table></div></div>
- <div class="card"><h2>Sauvegarde</h2><p>Tes données restent dans ce navigateur, sur cet appareil. Si tu vides ses données, elles disparaissent : télécharge une sauvegarde après chaque import. Elle n’est pas chiffrée. Pour passer du PC à l’iPhone, restaure la sauvegarde de l’un sur l’autre : elle remplace tout.</p><div class="row"><button data-a="backup">Télécharger une sauvegarde</button><label>Restaurer une sauvegarde<input type="file" id="restore" accept=".json,application/json"></label></div><button data-a="wipe">${S.demo?'Vider l’exemple et commencer':'Tout effacer'}</button></div>`}};
+ <div class="card"><h2>Sauvegarde</h2><p>${NUAGE?'Tes données sont sur ton serveur privé, les mêmes sur ton Mac et ton iPhone. Garde une sauvegarde de temps en temps : elle n’est pas chiffrée, et la restaurer remplace tout, sur tous tes appareils.</p>':`Tes données restent dans ce navigateur, sur cet appareil. Si tu vides ses données, elles disparaissent : télécharge une sauvegarde après chaque import. Elle n’est pas chiffrée. Pour passer du PC à l’iPhone, restaure la sauvegarde de l’un sur l’autre : elle remplace tout.</p>`}<div class="row"><button data-a="backup">Télécharger une sauvegarde</button><label>Restaurer une sauvegarde<input type="file" id="restore" accept=".json,application/json"></label></div><button data-a="wipe">${S.demo?'Vider l’exemple et commencer':'Tout effacer'}</button></div>`}};
 const TABS={vue:'Vue d’ensemble',dep:'Dépenses',inv:'Investissements',tx:'Transactions',data:'Import et réglages'};
 function render(){classify();$('#nav').innerHTML=Object.entries(TABS).map(([k,v])=>`<button data-tab="${k}" ${k===tab?'aria-current="page"':''}>${v}</button>`).join('');
  const miss=Object.values(S.accounts).filter(a=>!a.anchor).map(a=>a.name);
- $('#ban').innerHTML=(S.demo?'<div class="ban"><strong>Données fictives.</strong> Elles disparaîtront à ton premier import.</div>':'')+(saveErr?'<div class="ban"><strong>Enregistrement impossible dans ce navigateur.</strong> Télécharge une sauvegarde avant de fermer.</div>':'')+(!S.demo&&miss.length?`<div class="ban"><strong>Solde à renseigner :</strong> ${esc(miss.join(', '))}. En attendant, le patrimoine affiché peut être faux.</div>`:'');
+ $('#ban').innerHTML=(S.demo?'<div class="ban"><strong>Données fictives.</strong> Elles disparaîtront à ton premier import.</div>':'')+(saveErr?'<div class="ban"><strong>Enregistrement impossible.</strong> Télécharge une sauvegarde avant de fermer.</div>':'')+(cMsg?`<div class="ban" style="white-space:pre-line">${esc(cMsg)}</div>`:'')+(!S.demo&&miss.length?`<div class="ban"><strong>Solde à renseigner :</strong> ${esc(miss.join(', '))}. En attendant, le patrimoine affiché peut être faux.</div>`:'');
  $('#app').innerHTML=V[tab]()}
 
-/* ---------- Connexion bancaire (seulement via banque.mjs, sur le PC) ---------- */
-const LOCAL=location.origin==='http://localhost:8787';let B=null,bMsg='',busy='';
-async function call(a,b={}){let r;try{r=await fetch('/api/'+a,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})}catch{throw Error('Le programme ne répond plus. Relance-le sur ton PC.')}const j=await r.json().catch(()=>({error:'Réponse illisible du programme.'}));if(j.error&&!r.ok)throw Error(j.error);return j}
+/* ---------- Connexion bancaire (via le serveur en ligne, ou banque.mjs sur le PC) ---------- */
+const LOCAL=!NUAGE&&location.origin==='http://localhost:8787';let B=null,bMsg='',busy='';
+async function call(a,b={}){let r;try{r=await fetch('/api/'+a,{method:'POST',redirect:'manual',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})}catch{throw Error(NUAGE?'Le serveur ne répond pas. Vérifie ta connexion internet.':'Le programme ne répond plus. Relance-le sur ton PC.')}
+ if(r.type==='opaqueredirect'||r.status===401){if(!dirty&&!sending)location.reload();throw Error('Ta session a expiré : recharge la page pour te reconnecter.')}
+ const j=await r.json().catch(()=>({error:'Réponse illisible du serveur.'}));if(!r.ok)throw Error(j.error||'Accès refusé par le serveur.');return j}
 async function run(label,f){if(busy)return;busy=label;bMsg='';render();try{await f()}catch(e){bMsg=e.message}busy='';render()}
 const refresh=()=>run('Vérification…',async()=>{B=await call('status');bMsg=B.error});
-const syncBanks=()=>run('Mise à jour des comptes… (jusqu’à une minute)',async()=>{const known={};if(!S.demo)for(const t of S.tx)if(!known[t.acc]||t.d>known[t.acc])known[t.acc]=t.d;
- const r=await call('sync',{known});let n=0;if(r.accounts.length)start();
- for(const a of r.accounts){const x=S.accounts[a.id]??={name:a.name,anchor:null};if(a.iban)x.iban=a.iban;if(a.anchor)x.anchor={a:a.anchor.a,d:a.anchor.d||today()};n+=merge(a.tx)}
- save();B=await call('status');const q=S.tx.filter(t=>t.noq).length;bMsg=[`${r.accounts.length} compte(s) à jour, ${n} nouvelle(s) opération(s).`,...(q?[`${q} achat(s) ou vente(s) Trade Republic sans nombre de parts : importe l’export CSV pour les compléter.`]:[]),...r.errors].join('\n')});
-function bankCard(){if(!LOCAL)return'';const dis=busy?'disabled':'';let h='';
- if(B&&!B.ready)h=`<p>Ajoute la clé téléchargée sur Enable Banking (fichier .pem, sans changer son nom). Elle reste sur ce PC.</p><input type="file" id="pem" accept=".pem" aria-label="Clé Enable Banking" ${dis}>`;
+function apply(L){let n=0;if(L.length)start();for(const a of L){const x=S.accounts[a.id]??={name:a.name,anchor:null};if(a.iban)x.iban=a.iban;if(a.anchor)x.anchor={a:a.anchor.a,d:a.anchor.d||today()};n+=merge(a.tx)}return n}
+const syncBanks=()=>run('Mise à jour des comptes… (jusqu’à une minute)',async()=>{let r,n;
+ if(NUAGE){if(dirty||sending)await push();r=await call('sync');n=take(r)}
+ else{const known={};if(!S.demo)for(const t of S.tx)if(!known[t.acc]||t.d>known[t.acc])known[t.acc]=t.d;r=await call('sync',{known});n=apply(r.accounts);save()}
+ B=await call('status');const q=S.tx.filter(t=>t.noq).length;bMsg=[`${r.accounts.length} compte(s) à jour, ${n} nouvelle(s) opération(s).`,...(q?[`${q} achat(s) ou vente(s) Trade Republic sans nombre de parts : importe l’export CSV pour les compléter.`]:[]),...(NUAGE?[]:r.errors)].join('\n')});
+// Serveur en ligne : l’état complet est enregistré avec un numéro de version, pour ne jamais écraser un autre appareil.
+function take(r){cMsg=r.errors.join('\n');last=r.last;if(!r.accounts.length)return 0;const old=JSON.stringify(S),n=apply(r.accounts);ack=r.ack;if(JSON.stringify(S)!==old)save();return n}
+async function load(){const r=await call('load');if(dirty||sending)return;rev=r.rev;if(r.state)S=r.state;else S??=demo();take(r)}
+function push(){if(!dirty&&!sending)return;return sending??=(async()=>{let old=false;
+ try{while(dirty&&!old){dirty=false;const r=await call('save',{rev,ack,redo,state:S});if(r.conflict)old=true;else{rev=r.rev;redo=false}}if(saveErr)cMsg='';saveErr=false}catch(e){dirty=true;saveErr=true;cMsg=e.message}
+ sending=null;if(old){dirty=false;try{await load();cMsg='Tes données ont changé sur un autre appareil. La dernière version est affichée : refais ta modification.'}catch(e){cMsg=e.message}}render()})()}
+function bankCard(){if(!LOCAL&&!NUAGE)return'';const dis=busy?'disabled':'';let h='';
+ if(B&&!B.ready)h=`<p>Ajoute la clé téléchargée sur Enable Banking (fichier .pem, sans changer son nom). ${NUAGE?'Elle sera gardée sur ton serveur privé.':'Elle reste sur ce PC.'}</p><input type="file" id="pem" accept=".pem" aria-label="Clé Enable Banking" ${dis}>`;
  else if(B)h=(B.connected.length?`<table>${B.connected.map(c=>`<tr><td>${esc(c.name)}<span class="txt">${c.n} compte(s) · autorisé jusqu’au ${c.until?dName(c.until.slice(0,10)):'?'}</span></td><td class="n"><button data-a="bankoff" data-id="${esc(c.name)}" ${dis}>Déconnecter</button></td></tr>`).join('')}</table>`:'')+`<div class="row" style="margin:14px 0 0">${B.connected.length?`<button class="pri" data-a="banksync" ${dis}>Mettre à jour mes comptes</button>`:''}${B.banks.map(n=>`<button data-a="bankon" data-id="${esc(n)}" ${dis}>${B.connected.some(c=>c.name===n)?'Reconnecter':'Connecter'} ${esc(n)}</button>`).join('')}</div>`;
- return `<div class="card"><h2>Connexion à tes banques</h2>${h}<p role="status" style="white-space:pre-line">${esc(busy||bMsg)}</p></div>`}
+ return `<div class="card"><h2>Connexion à tes banques</h2>${h}${NUAGE&&last?`<p class="note">Mise à jour automatique trois fois par jour. Dernière : ${new Date(last).toLocaleString('fr-BE',{dateStyle:'short',timeStyle:'short'})}.</p>`:''}<p role="status" style="white-space:pre-line">${esc(busy||bMsg)}</p></div>`}
 
 /* ---------- Import CSV ---------- */
 function parseCSV(s,sep){const R=[];let r=[],c='',q=false;for(let i=0;i<s.length;i++){const x=s[i];if(q){if(x==='"'){if(s[i+1]==='"'){c+='"';i++}else q=false}else c+=x}else if(x==='"'&&!c.trim()){q=true;c=''}else if(x===sep){r.push(c);c=''}else if(x==='\n'){r.push(c);R.push(r);r=[];c=''}else if(x!=='\r')c+=x}if(c||r.length){r.push(c);R.push(r)}return R.map(r=>r.map(c=>c.trim())).filter(r=>r.some(c=>c))}
@@ -214,12 +224,12 @@ const ACT={close(){$('#dlg').close()},banksync:syncBanks,
  snap(id){const m=S.manual.find(x=>x.id===id),n=manualAt(today()).find(x=>x.id===id);form(m.name,[['inv','Total versé depuis le début (€)','text',fr(n.cost)],['val','Valeur actuelle (€)','text',fr(n.val)],['d','Date','date',today()]],o=>put(m.snaps,{d:o.d,inv:o.inv,val:o.val}))},
  addman(){form('Nouveau placement',[['name','Nom','text',''],['inv','Total versé (€)','text',''],['val','Valeur actuelle (€)','text',''],['d','Date','date',today()]],o=>S.manual.push({id:'m'+Date.now(),name:o.name,snaps:[{d:o.d,inv:o.inv,val:o.val}]}))},
  async backup(){const f=new File([JSON.stringify(S)],'mes-finances-'+today()+'.json',{type:'application/json'});if(matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]});return}catch(e){if(e.name==='AbortError')return}}const a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.href=u;a.download='mes-finances-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1e3)},
- wipe(){if(S.demo||confirm('Effacer définitivement toutes les données de l’app ? Télécharge d’abord une sauvegarde si tu veux les garder.')){S=blank();S.manual=[{id:'bricks',name:'Bricks',snaps:[]}];save();render()}}};
+ wipe(){if(S.demo||confirm('Effacer définitivement toutes les données de l’app ? Télécharge d’abord une sauvegarde si tu veux les garder.')){S=blank();S.manual=[{id:'bricks',name:'Bricks',snaps:[]}];redo=true;save();render()}}};
 document.addEventListener('click',e=>{const t=e.target.closest('[data-tab]'),b=e.target.closest('[data-a]');if(t){tab=t.dataset.tab;render();scrollTo(0,0)}else if(b)ACT[b.dataset.a](b.dataset.id)});
 document.addEventListener('change',async e=>{const t=e.target,d=t.dataset;
  if(t.id==='csv'&&t.files[0]){await openCSV(t.files[0]);t.value=''}
  else if(t.id==='pem'&&t.files[0]){const f=t.files[0];run('Enregistrement de la clé…',async()=>{await call('key',{name:f.name,pem:await f.text()});B=await call('status');bMsg=B.error||'Clé enregistrée. Tu peux connecter tes banques.'})}
- else if(t.id==='restore'&&t.files[0]){try{const o=JSON.parse(await t.files[0].text());if(o.v!==1||!Array.isArray(o.tx)||!Array.isArray(o.manual)||!o.accounts||!o.rules||!o.prices||o.tx.some(x=>!o.accounts[x.acc]))throw 0;if(S.demo||confirm('Remplacer les données actuelles par cette sauvegarde ?')){S=o;save();render()}}catch{alert('Ce fichier n’est pas une sauvegarde valide.')}t.value=''}
+ else if(t.id==='restore'&&t.files[0]){try{const o=JSON.parse(await t.files[0].text());if(o.v!==1||!Array.isArray(o.tx)||!Array.isArray(o.manual)||!o.accounts||!o.rules||!o.prices||o.tx.some(x=>!o.accounts[x.acc]))throw 0;if(S.demo||confirm('Remplacer les données actuelles par cette sauvegarde ?')){S=o;redo=true;save();render()}}catch{alert('Ce fichier n’est pas une sauvegarde valide.')}t.value=''}
  else if(d.map){if(d.map==='bank')I.bank=t.value;else I.map[d.map]=+t.value;drawImport()}
  else if(d.cat){const x=S.tx.find(y=>y.id===d.cat);if(x.t)x.cat=t.value;else{S.rules[ruleKey(x)]=t.value}save();render()}
  else if(d.f&&d.f!=='fQ'){if(d.f==='fMonth')fMonth=t.value;if(d.f==='fAcc')fAcc=t.value;if(d.f==='fCat')fCat=t.value;render()}});
@@ -239,8 +249,13 @@ function demo(){const s=blank();s.demo=true;let z=7;const rnd=()=>(z=z*16807%214
   if(day===8)add(d,'ing',-29.99,'Basic-Fit','Domiciliation');if(day===12)add(d,'ing',-13.99,'Netflix','Paiement par carte');if(day===15)add(d,'ing',-15,'Mobile Vikings','Domiciliation');
   if(i%12===6)add(d,'ing',-(42+rnd()*18),'Q8','Paiement par carte');if(rnd()<.16)add(d,'ing',-(8+rnd()*22),'Delhaize','Paiement par carte');if(rnd()<.11)add(d,'ing',-(10+rnd()*22),'Restaurant','Paiement par carte');if(rnd()<.03)add(d,'ing',-(30+rnd()*70),'Zalando','Paiement par carte')}
  return s}
+if(NUAGE)boot();else{
 try{S=JSON.parse(localStorage.getItem(KEY))}catch{}
 if(!S||S.v!==1)S=demo();render();
 if(LOCAL){if(location.hash==='#sync'){history.replaceState(null,'','/');tab='data';syncBanks()}else refresh()}
-else if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register('sw.js').catch(()=>{});
+else if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register('sw.js').catch(()=>{})}
+async function boot(){const back=location.hash==='#sync';if(back){history.replaceState(null,'','/');tab='data'}
+ $('#app').textContent='Chargement…';try{await load()}catch(e){$('#app').textContent=e.message;return}
+ render();if(back)syncBanks();else refresh();
+ document.addEventListener('visibilitychange',async()=>{if(document.hidden||busy||$('#dlg').open)return;if(dirty)return push();try{await load();if(!$('#dlg').open&&document.activeElement?.id!=='q')render()}catch{}})}
 </script></body></html>

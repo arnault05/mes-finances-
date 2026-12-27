@@ -3,6 +3,6 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
 <title>Retour de la banque</title></head>
 <body style="font:16px system-ui;max-width:560px;margin:60px auto;padding:0 16px"><h1 style="font-size:20px">Retour vers ton app</h1>
-<p>Si rien ne se passe, vérifie que le programme tourne sur ce PC, puis <a id="l" href="http://localhost:8787/">continue ici</a>.</p>
-<script>const u='http://localhost:8787/retour'+location.search;history.replaceState(null,'',location.pathname);document.getElementById('l').href=u;location.replace(u)</script>
+<p>Si rien ne se passe, <a id="l" href="http://localhost:8787/">continue ici</a>.</p>
+<script>const c=(new URLSearchParams(location.search).get('state')||'').startsWith('c.');const u=(c?'https://mes-finances.arnault-lambillotte05.workers.dev':'http://localhost:8787')+'/retour'+location.search;history.replaceState(null,'',location.pathname);document.getElementById('l').href=u;location.replace(u)</script>
 </body></html>

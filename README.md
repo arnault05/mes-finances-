@@ -19,3 +19,7 @@ Les données restent dans le navigateur de chaque appareil. Ne jamais ajouter de
 5. Dans **Import et réglages**, ajouter la clé `.pem`, puis connecter chaque banque.
 
 La clé et l'autorisation restent dans le dossier `.mes-finances` du compte utilisateur. Ne jamais mettre la clé sur GitHub.
+
+## Serveur en ligne
+
+`serveur/worker.js` tourne sur Cloudflare (Worker + Durable Object, stockage en Europe) et lit les banques trois fois par jour. Il refuse tout accès tant que Cloudflare Access n'est pas actif. Il sert la version exacte de `index.html` indiquée dans `VERSION` : après une modification de l'app, mettre à jour le commit et l'empreinte, puis redéployer.
