@@ -66,10 +66,10 @@ function classify(){
  const own=Object.entries(S.accounts).filter(([,a])=>a.iban).map(([id,a])=>[id,a.iban]);
  const cand=[];
  for(const t of S.tx){const h=norm(t.who+' '+t.txt),c=h.replace(/[\s_-]/g,'');
-  if(t.cat)t.c=t.cat;else if(t.t)t.c='Investissement';else if(S.rules[ruleKey(t)])t.c=S.rules[ruleKey(t)];
+  if(t.cat)t.c=t.cat;else if(t.t||t.noq)t.c='Investissement';else if(S.rules[ruleKey(t)])t.c=S.rules[ruleKey(t)];
   else if(own.some(([id,i])=>id!==t.acc&&c.includes(i.toLowerCase())))t.c='Virement interne';
   else if(t.acc!=='tr'&&/trade ?republic/.test(h)&&!/carte|card/.test(h))t.c='Virement interne';
-  else if(t.acc==='tr'&&/inbound|outbound|deposit/.test(h))t.c='Virement interne';
+  else if(t.acc==='tr'&&/inbound|outbound|deposit|incoming transfer|outgoing transfer|top up/.test(h))t.c='Virement interne';
   else{t.c=t.a>=0?'Revenus':(KW.find(k=>k[1].test(h))||['Autres'])[0];if(TRF.test(h)&&t.c!=='Investissement')cand.push(t)}}
  const used=new Set();
  for(const t of cand){if(t.a>=0)continue;const o=cand.find(u=>!used.has(u)&&u.acc!==t.acc&&Math.abs(u.a+t.a)<.005&&Math.abs(new Date(u.d)-new Date(t.d))<=4*864e5);
@@ -147,11 +147,11 @@ const refresh=()=>run('Vérification…',async()=>{B=await call('status');bMsg=B
 const syncBanks=()=>run('Mise à jour des comptes… (jusqu’à une minute)',async()=>{const known={};if(!S.demo)for(const t of S.tx)if(!known[t.acc]||t.d>known[t.acc])known[t.acc]=t.d;
  const r=await call('sync',{known});let n=0;if(r.accounts.length)start();
  for(const a of r.accounts){const x=S.accounts[a.id]??={name:a.name,anchor:null};if(a.iban)x.iban=a.iban;if(a.anchor)x.anchor={a:a.anchor.a,d:a.anchor.d||today()};n+=merge(a.tx)}
- save();B=await call('status');bMsg=[`${r.accounts.length} compte(s) à jour, ${n} nouvelle(s) opération(s).`,...r.errors].join('\n')});
+ save();B=await call('status');const q=S.tx.filter(t=>t.noq).length;bMsg=[`${r.accounts.length} compte(s) à jour, ${n} nouvelle(s) opération(s).`,...(q?[`${q} achat(s) ou vente(s) Trade Republic sans nombre de parts : importe l’export CSV pour les compléter.`]:[]),...r.errors].join('\n')});
 function bankCard(){if(!LOCAL)return'';const dis=busy?'disabled':'';let h='';
  if(B&&!B.ready)h=`<p>Ajoute la clé téléchargée sur Enable Banking (fichier .pem, sans changer son nom). Elle reste sur ce PC.</p><input type="file" id="pem" accept=".pem" aria-label="Clé Enable Banking" ${dis}>`;
  else if(B)h=(B.connected.length?`<table>${B.connected.map(c=>`<tr><td>${esc(c.name)}<span class="txt">${c.n} compte(s) · autorisé jusqu’au ${c.until?dName(c.until.slice(0,10)):'?'}</span></td><td class="n"><button data-a="bankoff" data-id="${esc(c.name)}" ${dis}>Déconnecter</button></td></tr>`).join('')}</table>`:'')+`<div class="row" style="margin:14px 0 0">${B.connected.length?`<button class="pri" data-a="banksync" ${dis}>Mettre à jour mes comptes</button>`:''}${B.banks.map(n=>`<button data-a="bankon" data-id="${esc(n)}" ${dis}>${B.connected.some(c=>c.name===n)?'Reconnecter':'Connecter'} ${esc(n)}</button>`).join('')}</div>`;
- return `<div class="card"><h2>ING et BNP en automatique</h2>${h}<p role="status" style="white-space:pre-line">${esc(busy||bMsg)}</p></div>`}
+ return `<div class="card"><h2>Connexion à tes banques</h2>${h}<p role="status" style="white-space:pre-line">${esc(busy||bMsg)}</p></div>`}
 
 /* ---------- Import CSV ---------- */
 function parseCSV(s,sep){const R=[];let r=[],c='',q=false;for(let i=0;i<s.length;i++){const x=s[i];if(q){if(x==='"'){if(s[i+1]==='"'){c+='"';i++}else q=false}else c+=x}else if(x==='"'&&!c.trim()){q=true;c=''}else if(x===sep){r.push(c);c=''}else if(x==='\n'){r.push(c);R.push(r);r=[];c=''}else if(x!=='\r')c+=x}if(c||r.length){r.push(c);R.push(r)}return R.map(r=>r.map(c=>c.trim())).filter(r=>r.some(c=>c))}
@@ -185,22 +185,22 @@ function convert(){const out=[],{rows,h,map:m,bank}=I,ix=n=>h.findIndex(x=>norm(
   if(!d||!Number.isFinite(a)){bad++;continue}
   t.a=Math.round(a*100)/100;base||=[t.acc,d,t.a,norm(t.who),norm(t.txt)].join('|');seen[base]=(seen[base]||0)+1;t.id=base+'#'+seen[base];if(!accs[t.acc])accs[t.acc]={name:BN[bank]};out.push(t)}
  return{out,bad,skip,accs}}
-function drawImport(){const c=convert(),nw=match(c.out).add,tr=I.bank==='tr';I.res=c;
+function drawImport(){const c=convert(),mt=match(c.out),nw=mt.add,cp=mt.link.filter(([o,t])=>t.t&&!o.t).length,tr=I.bank==='tr';I.res=c;
  const sel=(f,l)=>`<label>${l}<select data-map="${f}"><option value="-1">Aucune</option>${I.h.map((x,i)=>`<option value="${i}" ${I.map[f]===i?'selected':''}>${esc(x||'Colonne '+(i+1))}</option>`).join('')}</select></label>`;
  const inn=sum(c.out.filter(t=>t.a>0).map(t=>t.a)),ou=sum(c.out.filter(t=>t.a<0).map(t=>t.a));
  $('#dlg').innerHTML=`<h2>Vérifier l’import</h2><div class="row"><label>Banque<select data-map="bank">${Object.entries(BN).map(([k,v])=>`<option value="${k}" ${k===I.bank?'selected':''}>${v}</option>`).join('')}</select></label>${sel('date','Date')}${sel('amount','Montant')}${tr?'':sel('who','Nom')+sel('acct','N° de ton compte')}</div>
- <p><strong>${nw.length} nouvelles opérations</strong>, ${c.out.length-nw.length} déjà présentes${c.skip?`, ${c.skip} ignorées (refusées ou sans effet)`:''}. Entrées : ${eur(inn)}. Sorties : ${eur(ou)}.</p>
+ <p><strong>${nw.length} nouvelles opérations</strong>, ${c.out.length-nw.length} déjà présentes${cp?`, dont ${cp} à compléter avec le nombre de parts`:''}${c.skip?`, ${c.skip} ignorées (refusées ou sans effet)`:''}. Entrées : ${eur(inn)}. Sorties : ${eur(ou)}.</p>
  ${c.bad?`<p class="ban"><strong>${c.bad} lignes illisibles ou pas en euros.</strong> Elles ne seront pas importées. Vérifie les colonnes Date et Montant.</p>`:''}${c.out.length>3&&!ou?'<p class="ban">Aucune sortie détectée : la colonne Montant n’indique peut-être pas le signe. N’importe pas ce fichier tel quel.</p>':''}
- <div class="scroll"><table><tr><th>Date</th><th>Nom</th><th class="n">Montant</th></tr>${c.out.slice(0,6).map(t=>`<tr><td>${dName(t.d)}</td><td>${esc(t.who)}<span class="txt">${esc(t.txt)}</span></td><td class="n">${signed(t.a)}</td></tr>`).join('')}</table></div><div class="row" style="margin:16px 0 0"><button class="pri" data-a="doimport" ${nw.length?'':'disabled'}>Importer</button><button data-a="close">Annuler</button></div>`}
+ <div class="scroll"><table><tr><th>Date</th><th>Nom</th><th class="n">Montant</th></tr>${c.out.slice(0,6).map(t=>`<tr><td>${dName(t.d)}</td><td>${esc(t.who)}<span class="txt">${esc(t.txt)}</span></td><td class="n">${signed(t.a)}</td></tr>`).join('')}</table></div><div class="row" style="margin:16px 0 0"><button class="pri" data-a="doimport" ${nw.length||mt.link.length?'':'disabled'}>Importer</button><button data-a="close">Annuler</button></div>`}
 // Une même opération peut venir du CSV et de la banque : on la relie au lieu de la doubler.
-function match(list){const old=S.demo?[]:S.tx,have=new Set(old.flatMap(t=>[t.id,...(t.alt?[t.alt]:[])])),used=new Set(),add=[],link=[],by={};
+function match(list){const old=S.demo?[]:S.tx,have=new Set(old.flatMap(t=>[t.id,...[].concat(t.alt||[])])),src=t=>[t.src||'csv',...(t.asrc||[].concat(t.alt||[]).map(i=>i.startsWith('eb|')?'eb':'csv'))],used=new Set(),add=[],link=[],by={};
  for(const t of old)(by[t.acc+'|'+t.a]??=[]).push(t);
  for(const t of list){if(have.has(t.id))continue;
-  const o=(by[t.acc+'|'+t.a]||[]).filter(x=>(x.src||'csv')!==(t.src||'csv')&&!x.alt&&!used.has(x)).map(x=>[Math.abs(new Date(x.d)-new Date(t.d))/864e5,x]).filter(x=>x[0]<=3).sort((a,b)=>a[0]-b[0])[0];
-  if(o){used.add(o[1]);link.push([o[1],t.id])}else add.push(t)}
+  const o=(by[t.acc+'|'+t.a]||[]).filter(x=>!src(x).includes(t.src||'csv')&&!used.has(x)).map(x=>[Math.abs(new Date(x.d)-new Date(t.d))/864e5,x]).filter(x=>x[0]<=3).sort((a,b)=>a[0]-b[0])[0];
+  if(o){used.add(o[1]);link.push([o[1],t,src(o[1])])}else add.push(t)}
  return{add,link}}
 function start(){if(S.demo){S=blank();S.manual=[{id:'bricks',name:'Bricks',snaps:[]}]}}
-function merge(list){start();const m=match(list);for(const[o,id]of m.link)o.alt=id;S.tx.push(...m.add);return m.add.length}
+function merge(list){start();const m=match(list);for(const[o,t,s]of m.link){o.asrc=[...s.slice(1),t.src||'csv'];o.alt=[...[].concat(o.alt||[]),t.id];if(t.t&&!o.t){o.t=t.t;o.who=t.who;delete o.noq}}S.tx.push(...m.add);return m.add.length}
 function doImport(){start();for(const[i,a]of Object.entries(I.res.accs))S.accounts[i]??={...a,anchor:null};merge(I.res.out);save();$('#dlg').close();tab='data';render()}
 function form(title,fields,ok){$('#dlg').innerHTML=`<form method="dialog"><h2>${esc(title)}</h2><div class="row">${fields.map(([n,l,t,v])=>`<label>${esc(l)}<input name="${n}" type="${t}" value="${esc(v)}" ${t==='text'?'inputmode="'+(n==='name'?'text':'decimal')+'"':'max="'+today()+'"'} required></label>`).join('')}</div><p id="ferr" role="alert"></p><button class="pri">Enregistrer</button> <button type="button" data-a="close">Annuler</button></form>`;
  $('#dlg form').onsubmit=e=>{e.preventDefault();const o={};for(const[n,l,t]of fields){const v=e.target.elements[n].value;o[n]=t==='date'||n==='name'?v.trim():pNum(v);if(o[n]===''||(typeof o[n]==='number'&&!Number.isFinite(o[n]))){$('#ferr').textContent='Valeur invalide : '+l;return}}ok(o);save();$('#dlg').close();render()};$('#dlg').showModal()}

@@ -1,4 +1,4 @@
-// Connexion ING / BNP via Enable Banking. Tourne uniquement sur ton ordinateur.
+// Connexion ING / BNP / Trade Republic via Enable Banking. Tourne uniquement sur ton ordinateur.
 // Aucune dépendance. Lancer : node banque.mjs
 import http from 'node:http';
 import { createPrivateKey, createHash, randomUUID, sign } from 'node:crypto';
@@ -55,11 +55,11 @@ let banksCache;
 async function banks() {
   if (!banksCache) {
     const { aspsps = [] } = await eb('GET', '/aspsps?country=BE&psu_type=personal&service=AIS');
-    banksCache = aspsps.filter(a => /\bING\b|BNP|Fortis/i.test(a.name)).map(a => ({ name: a.name, max: a.maximum_consent_validity }));
+    banksCache = aspsps.filter(a => /\bING\b|BNP|Fortis|Trade ?Republic/i.test(a.name)).map(a => ({ name: a.name, max: a.maximum_consent_validity }));
   }
   return banksCache;
 }
-const slug = n => /\bING\b/i.test(n) ? 'ing' : /BNP|Fortis/i.test(n) ? 'bnp' : n.toLowerCase().replace(/[^a-z0-9]/g, '');
+const slug = n => /Trade ?Republic/i.test(n) ? 'tr' : /\bING\b/i.test(n) ? 'ing' : /BNP|Fortis/i.test(n) ? 'bnp' : n.toLowerCase().replace(/[^a-z0-9]/g, '');
 const pending = new Map();
 async function connect(name) {
   const bank = (await banks()).find(b => b.name === name);
@@ -82,7 +82,7 @@ async function callback(q) {
   if (!s.accounts?.length) throw new Err('Aucun compte reçu. Dans Enable Banking, lie d’abord ce compte à ton application, puis recommence.');
   conf.sessions[p.name] = {
     id: s.session_id, until: s.access?.valid_until,
-    accounts: s.accounts.filter(a => a.uid).map(a => ({ uid: a.uid, iban: (a.account_id?.iban || '').replace(/\W/g, '').toUpperCase(), hash: a.identification_hash || a.uid, currency: a.currency, savings: a.cash_account_type === 'SVGS' })),
+    accounts: s.accounts.filter(a => a.uid).map(a => ({ uid: a.uid, iban: (a.account_id?.iban || '').replace(/\W/g, '').toUpperCase(), hash: a.identification_hash || a.uid, fresh: true, currency: a.currency, savings: a.cash_account_type === 'SVGS' })),
   };
   saveConf();
 }
@@ -100,18 +100,28 @@ function convert(list, acc) {
       const h = createHash('sha256').update([d, a, other?.name, iban, info].join('|')).digest('hex').slice(0, 24);
       seen[h] = (seen[h] || 0) + 1; id = 'eb|' + acc + '|' + h + '#' + seen[h];
     }
-    out.push({ id, src: 'eb', acc, d, a, who: (other?.name || info || 'Sans libellé').replace(/\s+/g, ' ').slice(0, 80), txt: [info, iban].filter(Boolean).join(' · ') });
+    const o = { id, src: 'eb', acc, d, a, who: (other?.name || info || 'Sans libellé').replace(/\s+/g, ' ').slice(0, 80), txt: [info, iban].filter(Boolean).join(' · ') };
+    if (acc === 'tr') {
+      // Achat ou vente de titres : le nombre de parts n'est là que si Trade Republic le met dans le libellé.
+      const isin = info.match(/\b[A-Z]{2}[A-Z0-9]{9}\d\b/)?.[0], order = /savings plan|buy trade|sell trade/i.test(info) || (isin && !/dividend|interest|distribution/i.test(info));
+      const q = Number(info.match(/quantity:\s*([\d.]+)/i)?.[1]);
+      if (order && isin && q > 0) {
+        const name = info.split(isin)[1].replace(/,?\s*quantity:.*$/i, '').trim().split(' - ').pop() || isin;
+        o.t = { sym: isin, name, sh: a < 0 ? q : -q, px: Math.abs(a) / q }; o.who = name;
+      } else if (order) o.noq = true;
+    }
+    out.push(o);
   }
   return out;
 }
 async function sync(known = {}) {
   const accounts = [], errors = [];
   for (const [name, s] of Object.entries(conf.sessions)) for (const a of s.accounts) {
-    const bank = slug(name), acc = bank + '-' + (a.iban || a.hash);
-    const label = ({ ing: 'ING', bnp: 'BNP Paribas Fortis' }[bank] || name) + (a.savings ? ' épargne' : '') + ' …' + (a.iban || a.hash).slice(-4);
+    const bank = slug(name), acc = bank === 'tr' && a === s.accounts[0] ? 'tr' : bank + '-' + (a.iban || a.hash);
+    const label = ({ ing: 'ING', bnp: 'BNP Paribas Fortis', tr: 'Trade Republic' }[bank] || name) + (a.savings ? ' épargne' : '') + (acc === 'tr' ? '' : ' …' + (a.iban || a.hash).slice(-4));
     try {
       if (a.currency && a.currency !== 'EUR') throw new Err('Compte en ' + a.currency + ' ignoré.');
-      const last = /^\d{4}-\d\d-\d\d$/.test(known[acc]) ? Date.parse(known[acc]) - 10 * DAY : Date.now() - 730 * DAY;
+      const last = !a.fresh && /^\d{4}-\d\d-\d\d$/.test(known[acc]) ? Date.parse(known[acc]) - 10 * DAY : Date.now() - 730 * DAY;
       const list = [], base = `/accounts/${encodeURIComponent(a.uid)}`;
       let key = null, n = 0;
       do {
@@ -126,13 +136,14 @@ async function sync(known = {}) {
       const b = ['CLBD', 'ITBD', 'CLAV', 'ITAV', 'XPCD'].map(x => balances.find(y => y.balance_type === x)).find(Boolean) || balances[0];
       const v = Number(b?.balance_amount?.amount);
       accounts.push({ id: acc, name: label, iban: a.iban, tx: convert(list, acc), anchor: b && Number.isFinite(v) ? { a: v, d: b.balance_type === 'CLBD' && b.reference_date || null } : null });
+      if (a.fresh) { delete a.fresh; saveConf(); }
     } catch (e) { if (!(e instanceof Err)) console.error(e); errors.push(label + ' : ' + (e instanceof Err ? e.message : 'erreur inattendue')); }
   }
   return { accounts, errors };
 }
 async function status() {
   const r = { ready: !!conf.key, retour: RETOUR, connected: Object.entries(conf.sessions).map(([name, s]) => ({ name, until: s.until, n: s.accounts.length })), banks: [], error: '' };
-  if (r.ready) try { r.banks = (await banks()).map(b => b.name); if (!r.banks.length) r.error = 'ING et BNP n’apparaissent pas dans la liste d’Enable Banking.'; } catch (e) { r.error = e.message; }
+  if (r.ready) try { r.banks = (await banks()).map(b => b.name); if (!r.banks.length) r.error = 'Tes banques n’apparaissent pas dans la liste d’Enable Banking.'; } catch (e) { r.error = e.message; }
   return r;
 }
 function setKey({ name, pem }) {
