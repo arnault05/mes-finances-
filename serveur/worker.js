@@ -3,7 +3,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { createPrivateKey, createHash, randomUUID, sign } from 'node:crypto';
 
-const VERSION = { commit: 'a18453a1def086d3d2428199e8c2fdba7179d50b', sha256: 'cb9f8cb08c802cc745c9ae9581f49f980dc2974861c157bb957402d2004e7058' }; // version exacte de index.html servie
+const VERSION = { commit: 'd58e13a56e464930b1387bd8c2f527cfd97164ee', sha256: '82526a6315fd1563bba01505d1fa99eddc953ba0ac9cf254bc4b44b853cb88d4' }; // version exacte de index.html servie
 const PAGES = 'https://arnault05.github.io/mes-finances-/', RETOUR = PAGES + 'retour-banque.html';
 const DAY = 864e5, UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 class Err extends Error {}
