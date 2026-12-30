@@ -9,7 +9,7 @@ Vue d'ensemble de mes comptes, dépenses et investissements, à partir d'exports
 
 Les données restent dans le navigateur de chaque appareil. Ne jamais ajouter de CSV ni de sauvegarde à ce dépôt.
 
-## Connexion automatique ING, BNP et Trade Republic (ordinateur uniquement)
+## Connexion automatique ING, BNP, Hello bank! et Trade Republic (ordinateur uniquement)
 
 1. Installer [Node.js](https://nodejs.org) (version LTS).
 2. Sur [Enable Banking](https://enablebanking.com/cp/applications), créer une application **Production** avec l'adresse de retour

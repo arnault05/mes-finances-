@@ -55,11 +55,11 @@ let banksCache;
 async function banks() {
   if (!banksCache) {
     const { aspsps = [] } = await eb('GET', '/aspsps?country=BE&psu_type=personal&service=AIS');
-    banksCache = aspsps.filter(a => /\bING\b|BNP|Fortis|Trade ?Republic/i.test(a.name)).map(a => ({ name: a.name, max: a.maximum_consent_validity }));
+    banksCache = aspsps.filter(a => /\bING\b|BNP|Fortis|Hello ?bank|Trade ?Republic/i.test(a.name)).map(a => ({ name: a.name, max: a.maximum_consent_validity }));
   }
   return banksCache;
 }
-const slug = n => /Trade ?Republic/i.test(n) ? 'tr' : /\bING\b/i.test(n) ? 'ing' : /BNP|Fortis/i.test(n) ? 'bnp' : n.toLowerCase().replace(/[^a-z0-9]/g, '');
+const slug = n => /Trade ?Republic/i.test(n) ? 'tr' : /\bING\b/i.test(n) ? 'ing' : /Hello ?bank/i.test(n) ? 'hello' : /BNP|Fortis/i.test(n) ? 'bnp' : n.toLowerCase().replace(/[^a-z0-9]/g, '');
 const pending = new Map();
 async function connect(name) {
   const bank = (await banks()).find(b => b.name === name);
@@ -117,8 +117,8 @@ function convert(list, acc) {
 async function sync(known = {}) {
   const accounts = [], errors = [];
   for (const [name, s] of Object.entries(conf.sessions)) for (const a of s.accounts) {
-    const bank = slug(name), acc = bank === 'tr' && a === s.accounts[0] ? 'tr' : bank + '-' + (a.iban || a.hash);
-    const label = ({ ing: 'ING', bnp: 'BNP Paribas Fortis', tr: 'Trade Republic' }[bank] || name) + (a.savings ? ' épargne' : '') + (acc === 'tr' ? '' : ' …' + (a.iban || a.hash).slice(-4));
+    const bank = slug(name), acc = bank === 'tr' && a === s.accounts[0] ? 'tr' : (bank === 'hello' ? 'bnp' : bank) + '-' + (a.iban || a.hash); // Hello bank! = BNP : même identifiant, jamais de doublon
+    const label = ({ ing: 'ING', bnp: 'BNP Paribas Fortis', hello: 'Hello bank!', tr: 'Trade Republic' }[bank] || name) + (a.savings ? ' épargne' : '') + (acc === 'tr' ? '' : ' …' + (a.iban || a.hash).slice(-4));
     try {
       if (a.currency && a.currency !== 'EUR') throw new Err('Compte en ' + a.currency + ' ignoré.');
       const last = !a.fresh && /^\d{4}-\d\d-\d\d$/.test(known[acc]) ? Date.parse(known[acc]) - 10 * DAY : Date.now() - 730 * DAY;

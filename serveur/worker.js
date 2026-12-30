@@ -8,7 +8,7 @@ const PAGES = 'https://arnault05.github.io/mes-finances-/', RETOUR = PAGES + 're
 const DAY = 864e5, UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 class Err extends Error {}
 const isoDay = t => new Date(t).toISOString().slice(0, 10);
-const slug = n => /Trade ?Republic/i.test(n) ? 'tr' : /\bING\b/i.test(n) ? 'ing' : /BNP|Fortis/i.test(n) ? 'bnp' : n.toLowerCase().replace(/[^a-z0-9]/g, '');
+const slug = n => /Trade ?Republic/i.test(n) ? 'tr' : /\bING\b/i.test(n) ? 'ing' : /Hello ?bank/i.test(n) ? 'hello' : /BNP|Fortis/i.test(n) ? 'bnp' : n.toLowerCase().replace(/[^a-z0-9]/g, '');
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const reply = (c, t, b, h = {}) => new Response(b, { status: c, headers: { 'Content-Type': t, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', ...h } });
 const json = (o, c = 200) => reply(c, 'application/json', JSON.stringify(o));
@@ -101,7 +101,7 @@ export class Coffre extends DurableObject {
   async banks() {
     if (!this.list) {
       const { aspsps = [] } = await this.eb('GET', '/aspsps?country=BE&psu_type=personal&service=AIS');
-      this.list = aspsps.filter(a => /\bING\b|BNP|Fortis|Trade ?Republic/i.test(a.name)).map(a => ({ name: a.name, max: a.maximum_consent_validity }));
+      this.list = aspsps.filter(a => /\bING\b|BNP|Fortis|Hello ?bank|Trade ?Republic/i.test(a.name)).map(a => ({ name: a.name, max: a.maximum_consent_validity }));
     }
     return this.list;
   }
@@ -158,8 +158,8 @@ export class Coffre extends DurableObject {
     const errors = []; let left = 45; // offre gratuite : 50 requêtes externes par passage
     if (Object.keys(this.conf.sessions).length) await this.db.setAlarm(Date.now() + DAY / 3);
     for (const [name, s] of Object.entries(this.conf.sessions)) for (const a of s.accounts) {
-      const bank = slug(name), acc = bank === 'tr' && a === s.accounts[0] ? 'tr' : bank + '-' + (a.iban || a.hash);
-      const label = ({ ing: 'ING', bnp: 'BNP Paribas Fortis', tr: 'Trade Republic' }[bank] || name) + (a.savings ? ' épargne' : '') + (acc === 'tr' ? '' : ' …' + (a.iban || a.hash).slice(-4));
+      const bank = slug(name), acc = bank === 'tr' && a === s.accounts[0] ? 'tr' : (bank === 'hello' ? 'bnp' : bank) + '-' + (a.iban || a.hash); // Hello bank! = BNP : même identifiant, jamais de doublon
+      const label = ({ ing: 'ING', bnp: 'BNP Paribas Fortis', hello: 'Hello bank!', tr: 'Trade Republic' }[bank] || name) + (a.savings ? ' épargne' : '') + (acc === 'tr' ? '' : ' …' + (a.iban || a.hash).slice(-4));
       try {
         if (a.currency && a.currency !== 'EUR') throw new Err('Compte en ' + a.currency + ' ignoré.');
         if (left < 2) throw new Err('Trop de pages reçues. Relance la mise à jour plus tard.');
